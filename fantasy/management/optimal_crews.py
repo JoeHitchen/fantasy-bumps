@@ -6,22 +6,38 @@ from .game_advance import create_payout_matrix
 
 
 @dataclass
-class Selection:
+class PartSelection:
     cost: int
     reward: int
     crews: list[models.Crew]
 
-    def __add__(self, other: 'Selection') -> 'Selection':
+    def __add__(self, other: 'PartSelection') -> 'PartSelection':
         """Performs addition per property."""
 
-        return Selection(
+        return PartSelection(
             cost = self.cost + other.cost,
             reward = self.reward + other.reward,
             crews = self.crews + other.crews,
         )
 
 
-def filter_optimal_selections(selections: list[Selection]) -> list[Selection]:
+class FinalSelection(PartSelection):
+    starting_budget: int
+
+    def __init__(self, selection: PartSelection, budget: int) -> None:
+        self.starting_budget = budget
+        self.cost = selection.cost
+        self.reward = selection.reward
+        self.crews = selection.crews
+
+
+    @property
+    def closing_budget(self) -> int:
+        """The resulting budget after making this crew selection and receiving the payouts."""
+        return self.starting_budget + self.reward
+
+
+def filter_optimal_selections(selections: list[PartSelection]) -> list[PartSelection]:
     """The set of crews selections that:
         * Reward more than anything cheaper
         * Cost less than anything which rewards more.
@@ -29,7 +45,7 @@ def filter_optimal_selections(selections: list[Selection]) -> list[Selection]:
         Ordered by increasing cost.
     """
 
-    def sort_key(selection: Selection) -> tuple[int, int]:
+    def sort_key(selection: PartSelection) -> tuple[int, int]:
         """Increasing cost then decreasing reward
 
         This ensures that the first selection reached at a given price-point is the one that gives
@@ -39,7 +55,7 @@ def filter_optimal_selections(selections: list[Selection]) -> list[Selection]:
 
     selections.sort(key = sort_key)
 
-    filtered_selections: list[Selection] = []
+    filtered_selections: list[PartSelection] = []
     for selection in selections:
         if not filtered_selections or selection.reward > filtered_selections[-1].reward:
             filtered_selections.append(selection)
@@ -47,7 +63,7 @@ def filter_optimal_selections(selections: list[Selection]) -> list[Selection]:
     return filtered_selections
 
 
-def double_selection_size(selections: list[Selection], budget: int) -> list[Selection]:
+def double_selection_size(selections: list[PartSelection], budget: int) -> list[PartSelection]:
     """The set of combinations of the selections provided with themselves.
 
         Filtered to remove:
@@ -67,14 +83,14 @@ def double_selection_size(selections: list[Selection], budget: int) -> list[Sele
     return merged_selections
 
 
-def get_optimal_crew(day: models.Day, gender: Genders, budget: int) -> Selection:
+def get_optimal_crew(day: models.Day, gender: Genders, budget: int) -> FinalSelection:
     """Picks the best crew for the given day & gender, constrained by the budget provided."""
 
     # Determine best picks for a single seat
     matrix = create_payout_matrix(day)
 
     single_seat = [
-        Selection(
+        PartSelection(
             crew.value(day),
             payout['value_change'] + payout['payout'],
             [crew],
@@ -102,17 +118,17 @@ def get_optimal_crew(day: models.Day, gender: Genders, budget: int) -> Selection
             break
 
     assert best_crew
-    return best_crew
+    return FinalSelection(best_crew, budget)
 
 
-def get_optimal_campaign(event: models.Event, gender: Genders) -> list[Selection]:
+def get_optimal_campaign(event: models.Event, gender: Genders) -> list[FinalSelection]:
     """Picks the best crew each day of an event, based on the previous days' best performance."""
 
     optimal_crews = []
     budget = money.INITIAL_BALANCE
     for day in event.days.filter(first_race_time__isnull = False):
         optimal_crews.append(get_optimal_crew(day, gender, budget))
-        budget += optimal_crews[-1].reward
+        budget = optimal_crews[-1].closing_budget
 
     return optimal_crews
 
