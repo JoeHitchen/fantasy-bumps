@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import TypedDict
 
 from ..constants import Genders, money
 from .. import models
@@ -22,6 +23,14 @@ class PartSelection:
 
 
 class FinalSelection(PartSelection):
+
+    class Json(TypedDict):
+        starting_budget: int
+        closing_budget: int
+        cost: int
+        reward: int
+        crews: list[models.CrewJson]
+
     starting_budget: int
 
     def __init__(self, selection: PartSelection, budget: int) -> None:
@@ -35,6 +44,17 @@ class FinalSelection(PartSelection):
     def closing_budget(self) -> int:
         """The resulting budget after making this crew selection and receiving the payouts."""
         return self.starting_budget + self.reward
+
+
+    def json(self) -> FinalSelection.Json:
+        """Returns a JSON-compatible representation of a day's best selection and finances."""
+        return {
+            'starting_budget': self.starting_budget,
+            'closing_budget': self.closing_budget,
+            'cost': self.cost,
+            'reward': self.reward,
+            'crews': [crew.json() for crew in self.crews],
+        }
 
 
 def filter_optimal_selections(selections: list[PartSelection]) -> list[PartSelection]:
@@ -126,7 +146,7 @@ def get_optimal_campaign(event: models.Event, gender: Genders) -> list[FinalSele
 
     optimal_crews = []
     budget = money.INITIAL_BALANCE
-    for day in event.days.filter(first_race_time__isnull = False):
+    for day in event.days.filter(first_race_time__isnull = False, advanced = True):
         optimal_crews.append(get_optimal_crew(day, gender, budget))
         budget = optimal_crews[-1].closing_budget
 

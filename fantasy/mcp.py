@@ -4,8 +4,9 @@ from urllib.parse import urlencode
 from mcp_server import MCPToolset
 from django.http import QueryDict
 
-from fantasy.constants import GENDERS_OVERALL, Series, Genders
+from fantasy.constants import GENDERS_OVERALL, Series, Genders, money
 from fantasy import models, views
+from fantasy.management import optimal_crews
 
 
 class _EventJsonView(Protocol):
@@ -132,4 +133,45 @@ class FantasyBumpsMCP(MCPToolset):
             year,
             view_kwargs = {'team_name': team_name},
         )
+
+
+    def bonus_get_optimal_crew(
+        self,
+        series: Series,
+        year: int,
+        day_number: int,
+        gender: Genders,
+        budget: int = money.INITIAL_BALANCE,
+    ) -> optimal_crews.FinalSelection.Json:
+        """Calculates the best possible crew picks for a day of racing, using the series, year, day
+        number, and budget. Day number should be in the range 1 to 4, except for Lent
+        events when 1 to 5 is acceptable. If a budget is not provided, the default starting budget
+        is used. Either way, the value used is returned as `starting_budget`. Can only be
+        calculated after the day's results are available. Cannot be calculated for an event's
+        active day or future days."""
+
+        day = models.Day.objects.filter(
+            event__series = series,
+            event__year = year,
+            first_race_time__isnull = False,
+            advanced = True,
+        )[day_number - 1]
+
+        return optimal_crews.get_optimal_crew(day, gender, budget).json()
+
+
+    def bonus_get_optimal_campaign(
+        self,
+        series: Series,
+        year: int,
+        gender: Genders,
+    ) -> list[optimal_crews.FinalSelection.Json]:
+        """Calculates the best possible crew selections for each day of an event, using the series,
+        year, and gender. Payouts are compounded across the week using the best possible result
+        from one day to feed the next day, starting from the standard starting budget. For events
+        in progress, only days which have already raced are included."""
+
+        event = models.Event.objects.get(series = series, year = year)
+        optimal_campaign = optimal_crews.get_optimal_campaign(event, gender)
+        return [optimal_crew.json() for optimal_crew in optimal_campaign]
 
