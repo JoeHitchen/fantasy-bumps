@@ -2,15 +2,31 @@ from dataclasses import dataclass
 from typing import TypedDict
 
 from ..constants import Genders, money
-from .. import models
+from .. import models, utils
 from .game_advance import create_payout_matrix
+
+
+@dataclass
+class SelectedCrew:
+
+    class Json(TypedDict):
+        crew: models.CrewJson
+        price: int
+        result: utils.Payout
+
+    crew: models.Crew
+    price: int
+    result: utils.Payout
+
+    def json(self) -> SelectedCrew.Json:
+        return {'crew': self.crew.json(), 'price': self.price, 'result': self.result}
 
 
 @dataclass
 class PartSelection:
     cost: int
     reward: int
-    crews: list[models.Crew]
+    crews: list[SelectedCrew]
 
     def __add__(self, other: 'PartSelection') -> 'PartSelection':
         """Performs addition per property."""
@@ -29,7 +45,7 @@ class FinalSelection(PartSelection):
         closing_budget: int
         cost: int
         reward: int
-        crews: list[models.CrewJson]
+        crews: list[SelectedCrew.Json]
 
     starting_budget: int
 
@@ -53,7 +69,7 @@ class FinalSelection(PartSelection):
             'closing_budget': self.closing_budget,
             'cost': self.cost,
             'reward': self.reward,
-            'crews': [crew.json() for crew in self.crews],
+            'crews': [selected_crew.json() for selected_crew in self.crews],
         }
 
 
@@ -109,11 +125,14 @@ def get_optimal_crew(day: models.Day, gender: Genders, budget: int) -> FinalSele
     # Determine best picks for a single seat
     matrix = create_payout_matrix(day)
 
-    single_seat = [
-        PartSelection(crew.value(day), payout['total_gain'], [crew])
+    possible_crews = [
+        SelectedCrew(crew, crew.value(day), payout)
         for crew, payout in matrix.items() if crew.gender == gender
     ]
-    best_singles = filter_optimal_selections(single_seat)
+    best_singles = filter_optimal_selections([
+        PartSelection(crew.price, crew.result['total_gain'], [crew])
+        for crew in possible_crews
+    ])
 
     # Determine the best set of eight rowers
     best_rowers = best_singles
