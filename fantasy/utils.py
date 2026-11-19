@@ -15,6 +15,7 @@ class Payout(TypedDict):
     headship: bool
     value_change: int
     payout: int
+    total_gain: int
 
 
 def event_last_day(event_path: str = '') -> db.Max:
@@ -118,16 +119,18 @@ def payout_by_day_gender_positions(
     crew_value_old = pricing_by_day_gender(old_position, day, gender)
     crew_value_new = pricing_by_day_gender(new_position, day, gender)
 
-    payout = 0.
+    payout = 0
+    value_change = crew_value_new - crew_value_old
     if position_change >= 0:
         headship_bonus = 0.105 if new_position == old_position == 1 else 0
-        payout = (0.14 * position_change + 0.07 + headship_bonus) * crew_value_old
+        payout = round((0.14 * position_change + 0.07 + headship_bonus) * crew_value_old)
 
     return {
         'position_change': position_change,
         'headship': new_position == 1,
-        'value_change': crew_value_new - crew_value_old,
-        'payout': round(payout),
+        'value_change': value_change,
+        'payout': payout,
+        'total_gain': value_change + payout,
     }
 
 

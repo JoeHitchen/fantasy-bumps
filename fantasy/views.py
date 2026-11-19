@@ -435,13 +435,12 @@ class MarketView(EventBase):
     def convert_to_json(self, context: ContextDict) -> JsonOutput:
 
         def calculate_single_payout(crew: models.StartOrderPosition, change: int) -> int:
-            payouts = utils.payout_by_day_gender_positions(
+            return utils.payout_by_day_gender_positions(
                 crew.day,
                 Genders(crew.crew.gender),
                 crew.rank,
                 crew.rank - change,
-            )
-            return payouts['value_change'] + payouts['payout']
+            )['total_gain']
 
         def calculate_payouts(crew: models.StartOrderPosition) -> dict[int, int]:
             payouts = {0: calculate_single_payout(crew, 0)}

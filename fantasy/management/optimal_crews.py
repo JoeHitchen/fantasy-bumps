@@ -110,11 +110,8 @@ def get_optimal_crew(day: models.Day, gender: Genders, budget: int) -> FinalSele
     matrix = create_payout_matrix(day)
 
     single_seat = [
-        PartSelection(
-            crew.value(day),
-            payout['value_change'] + payout['payout'],
-            [crew],
-        ) for crew, payout in matrix.items() if crew.gender == gender
+        PartSelection(crew.value(day), payout['total_gain'], [crew])
+        for crew, payout in matrix.items() if crew.gender == gender
     ]
     best_singles = filter_optimal_selections(single_seat)
 
