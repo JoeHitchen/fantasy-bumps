@@ -935,6 +935,7 @@ class Test__Result_Components(TestCase):
             'headship': False,
             'value_change': 0,
             'payout': 0,
+            'total_gain': 0,
         }))
 
         classes = arrow.get('class', '').split(' ')
@@ -952,6 +953,7 @@ class Test__Result_Components(TestCase):
             'headship': False,
             'value_change': 0,
             'payout': 0,
+            'total_gain': 0,
         }))
 
         classes = arrow.get('class', '').split(' ')
@@ -969,6 +971,7 @@ class Test__Result_Components(TestCase):
             'headship': False,
             'value_change': 0,
             'payout': 0,
+            'total_gain': 0,
         }))
 
         classes = arrow.get('class', '').split(' ')
@@ -986,6 +989,7 @@ class Test__Result_Components(TestCase):
             'headship': False,
             'value_change': 0,
             'payout': 0,
+            'total_gain': 0,
         }))
 
         classes = arrow.get('class', '').split(' ')
@@ -1003,6 +1007,7 @@ class Test__Result_Components(TestCase):
             'headship': False,
             'value_change': 0,
             'payout': 0,
+            'total_gain': 0,
         }))
 
         classes = arrow.get('class', '').split(' ')
@@ -1020,6 +1025,7 @@ class Test__Result_Components(TestCase):
             'headship': True,
             'value_change': 0,
             'payout': 0,
+            'total_gain': 0,
         }))
 
         classes = arrow.get('class', '').split(' ')
@@ -1035,6 +1041,7 @@ class Test__Result_Components(TestCase):
         payout_text = parser(tags.format_payout({
             'value_change': 10,
             'payout': -5,
+            'total_gain': 5,
             'position_change': 0,
             'headship': True,
         }))
@@ -1049,6 +1056,7 @@ class Test__Result_Components(TestCase):
         payout_text = parser(tags.format_payout({
             'value_change': 5,
             'payout': -10,
+            'total_gain': -5,
             'position_change': 0,
             'headship': True,
         }))
@@ -1107,6 +1115,7 @@ class Test__Result_Components(TestCase):
             'headship': False,
             'value_change': 0,
             'payout': 0,
+            'total_gain': 0,
         }, self.crew))
 
         self.assertEqual(refund.get('title'), f'{self.crew} were not owed a refund')
@@ -1120,6 +1129,7 @@ class Test__Result_Components(TestCase):
             'headship': False,
             'value_change': 0,
             'payout': 0,
+            'total_gain': 0,
         }, self.crew))
 
         self.assertEqual(refund.get('title'), f'{self.crew} were not owed a refund')
@@ -1133,6 +1143,7 @@ class Test__Result_Components(TestCase):
             'headship': False,
             'value_change': 0,
             'payout': 0,
+            'total_gain': 0,
         }, self.crew))
 
         self.assertEqual(refund.get('title'), f'{self.crew} were owed a refund')
@@ -1146,6 +1157,7 @@ class Test__Result_Components(TestCase):
             'headship': False,
             'value_change': 0,
             'payout': 0,
+            'total_gain': 0,
         }, self.crew))
 
         self.assertEqual(refund.get('title'), f'{self.crew} were owed a big refund')
