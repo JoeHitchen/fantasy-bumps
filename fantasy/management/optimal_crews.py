@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
+from copy import copy
+from itertools import accumulate
 from typing import TypedDict
-
-from core.tests import exists
 
 from ..constants import Genders, money, CoachingCompetitions
 from .. import models, utils
@@ -213,22 +213,67 @@ def get_optimal_crew(day: models.Day, gender: Genders, budget: int) -> FinalSele
     return FinalSelection(best_crew, budget)
 
 
+def get_possible_coaches(
+    days: list[models.Day],
+    gender: Genders,
+    competition: CoachingCompetitions,
+) -> list[Coach]:
+    """Generates the list of coaches worth considering for a campaign.
+
+    Excludes any coach that any one coach has matched or bettered in running payout total on every
+    day, because they can never finish with a higher budget than that coach.
+    """
+
+    def compare_all(this: list[int], prev: list[int]) -> bool:
+        return all(_this <= _prev for _this, _prev in zip(this, prev))
+
+    possible_coaches = []
+    for start_position in days[0].ranking.filter(crew__gender = gender).select_related('crew'):
+        possible_coaches.append(Coach(
+            competition,
+            start_position.crew,
+            [25 for _ in days],
+        ))
+
+    # Highest running totals first, so that a coach is only ever dominated by one before them
+    possible_coaches.sort(key = lambda coach: [-total for total in accumulate(coach.results)])
+
+    surviving_running_totals: list[list[int]] = []
+    for possible_coach in copy(possible_coaches):
+
+        dominated = False
+        running_totals = list(accumulate(possible_coach.results))
+        for prev in surviving_running_totals:
+            dominated = compare_all(running_totals, prev)
+            if dominated:
+                possible_coaches.remove(possible_coach)
+                break
+
+        if not dominated:
+            surviving_running_totals.append(running_totals)
+
+    return possible_coaches
+
+
 def get_optimal_campaign(event: models.Event, gender: Genders) -> Campaign:
     """Picks the best crew each day of an event, based on the previous days' best performance."""
 
     days = list(event.days.filter(first_race_time__isnull = False, advanced = True))
+    if not days:
+        raise ValueError('No days of this event have results yet')
 
-    possible_coaches = []
-    if event.coaching_competition and days:
-        # ToDo: Replace this placeholder. The real coach & payouts need to be chosen alongside
-        # the daily selections, because mid-event payouts change the budgets for later days.
-        top_position = days[0].ranking.filter(crew__gender = gender).select_related('crew').first()
-        possible_coaches.append(Coach(
-            CoachingCompetitions(event.coaching_competition),
-            exists(top_position).crew,
-            [25 for _ in days],
-        ))
+    # Short circuit events without a coaching competition
+    if not event.coaching_competition:
+        budget = money.INITIAL_BALANCE
+        campaign = Campaign(coach = None)
+        for day in days:
+            campaign.crew_lists.append(get_optimal_crew(day, gender, budget))
+            budget = campaign.crew_lists[-1].closing_budget
+        return campaign
 
+    # Full search for events with a coaching competition
+    competition = CoachingCompetitions(event.coaching_competition)
+    possible_coaches: list[Coach] = get_possible_coaches(days, gender, competition)
     coach = max(possible_coaches, key = lambda option: option.results, default = None)
 
     budget = money.INITIAL_BALANCE
