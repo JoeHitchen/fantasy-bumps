@@ -1,7 +1,9 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TypedDict
 
-from ..constants import Genders, money
+from core.tests import exists
+
+from ..constants import Genders, money, CoachingCompetitions
 from .. import models, utils
 from .game_advance import create_payout_matrix
 
@@ -70,6 +72,60 @@ class FinalSelection(PartSelection):
             'cost': self.cost,
             'reward': self.reward,
             'crews': [selected_crew.json() for selected_crew in self.crews],
+        }
+
+
+@dataclass
+class Coach:
+
+    class Json(TypedDict):
+        type: str
+        crew: models.CrewJson
+        results: list[int]
+
+    competition: CoachingCompetitions
+    crew: models.Crew
+    results: list[int]
+
+    def json(self) -> Coach.Json:
+        """Returns a JSON-compatible representation of the coach and their daily results."""
+        return {
+            'type': self.competition.value,
+            'crew': self.crew.json(),
+            'results': self.results,
+        }
+
+
+@dataclass
+class Campaign:
+
+    class Json(TypedDict):
+        crew_lists: list[FinalSelection.Json]
+        coach: Coach.Json | None
+        final_budget: int
+
+    coach: Coach | None
+    crew_lists: list[FinalSelection] = field(default_factory = list)
+
+    @property
+    def final_budget(self) -> int:
+        """The budget at the end of the campaign, including the last day's coaching payout."""
+
+        if not self.crew_lists:
+            return money.INITIAL_BALANCE
+
+        final_budget = self.crew_lists[-1].closing_budget
+        if self.coach:
+            final_budget += self.coach.results[-1]
+        return final_budget
+
+
+    def json(self) -> Campaign.Json:
+        """Returns a JSON-compatible representation of an event's best selections and coach."""
+        return {
+            'crew_lists': [crew_list.json() for crew_list in self.crew_lists],
+            'coach': self.coach.json() if self.coach else None,
+            'final_budget': self.final_budget,
         }
 
 
@@ -157,14 +213,30 @@ def get_optimal_crew(day: models.Day, gender: Genders, budget: int) -> FinalSele
     return FinalSelection(best_crew, budget)
 
 
-def get_optimal_campaign(event: models.Event, gender: Genders) -> list[FinalSelection]:
+def get_optimal_campaign(event: models.Event, gender: Genders) -> Campaign:
     """Picks the best crew each day of an event, based on the previous days' best performance."""
 
-    optimal_crews = []
-    budget = money.INITIAL_BALANCE
-    for day in event.days.filter(first_race_time__isnull = False, advanced = True):
-        optimal_crews.append(get_optimal_crew(day, gender, budget))
-        budget = optimal_crews[-1].closing_budget
+    days = list(event.days.filter(first_race_time__isnull = False, advanced = True))
 
-    return optimal_crews
+    possible_coaches = []
+    if event.coaching_competition and days:
+        # ToDo: Replace this placeholder. The real coach & payouts need to be chosen alongside
+        # the daily selections, because mid-event payouts change the budgets for later days.
+        top_position = days[0].ranking.filter(crew__gender = gender).select_related('crew').first()
+        possible_coaches.append(Coach(
+            CoachingCompetitions(event.coaching_competition),
+            exists(top_position).crew,
+            [25 for _ in days],
+        ))
+
+    coach = max(possible_coaches, key = lambda option: option.results, default = None)
+
+    budget = money.INITIAL_BALANCE
+    campaign = Campaign(coach = coach)
+    coach_payouts = campaign.coach.results if campaign.coach else [0] * len(days)
+    for day, coach_payout in zip(days, coach_payouts):
+        campaign.crew_lists.append(get_optimal_crew(day, gender, budget))
+        budget = campaign.crew_lists[-1].closing_budget + coach_payout
+
+    return campaign
 
