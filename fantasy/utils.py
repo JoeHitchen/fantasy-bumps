@@ -134,19 +134,28 @@ def payout_by_day_gender_positions(
     }
 
 
+def blades_status_by_changes(position_changes: list[int], event_complete: bool) -> Blades:
+    """Determines the blades status for a crew with the given position changes on each day so far.
+
+    Blades are won by bumping on every day of racing, and headship row overs do not count.
+    """
+
+    on_track = all(change > 0 for change in position_changes)
+    if event_complete:
+        return Blades.WON if on_track else Blades.LOST
+    return Blades.ON if on_track else Blades.OFF
+
+
 def coaching_blades_status(crew: models.Crew, day: models.Day) -> Blades:
     """Determines if a crew has won/lost blades or, during racing, is on/off track to do so."""
 
     from fantasy.management.game_advance import create_payout_matrix
 
-    status = Blades.ON
-    for itr_day in day.event.days.filter(date__lte = day.date):
-        if create_payout_matrix(itr_day)[crew]['position_change'] <= 0:
-            status = Blades.OFF
-        if itr_day == day.event.last_racing_day:
-            status = Blades.WON if status == Blades.ON else Blades.LOST
-
-    return status
+    position_changes = [
+        create_payout_matrix(itr_day)[crew]['position_change']
+        for itr_day in day.event.days.filter(date__lte = day.date)
+    ]
+    return blades_status_by_changes(position_changes, day == day.event.last_racing_day)
 
 
 def coaching_refund_value(position_change: int) -> int:

@@ -5,7 +5,7 @@ from typing import TypedDict
 
 from core.tests import exists
 
-from ..constants import Genders, money, CoachingCompetitions
+from ..constants import Genders, money, CoachingCompetitions, Blades
 from .. import models, utils
 from .game_advance import create_payout_matrix
 
@@ -215,6 +215,18 @@ def get_optimal_crew(day: models.Day, gender: Genders, budget: int) -> FinalSele
     return FinalSelection(best_crew, budget)
 
 
+def get_refund_payouts(position_changes: list[int], event_complete: bool) -> list[int]:
+    """The refund a coach earns each day, for the places their crew dropped."""
+    return [utils.coaching_refund_value(change) for change in position_changes]
+
+
+def get_blades_payouts(position_changes: list[int], event_complete: bool) -> list[int]:
+    """The bonus a coach earns, on the last day, if their crew has won blades."""
+
+    won_blades = utils.blades_status_by_changes(position_changes, event_complete) == Blades.WON
+    return [0] * (len(position_changes) - 1) + [money.BLADES_BONUS if won_blades else 0]
+
+
 def get_possible_coaches(
     days: list[models.Day],
     gender: Genders,
@@ -229,13 +241,18 @@ def get_possible_coaches(
     def compare_all(this: list[int], prev: list[int]) -> bool:
         return all(_this <= _prev for _this, _prev in zip(this, prev))
 
+    payouts_function = {
+        CoachingCompetitions.BLADES: get_blades_payouts,
+        CoachingCompetitions.REFUND: get_refund_payouts,
+    }[competition]
+
     possible_coaches = []
     for start_position in days[0].ranking.filter(crew__gender = gender).select_related('crew'):
-        possible_coaches.append(Coach(
-            competition,
-            start_position.crew,
-            [25 for _ in days],
-        ))
+        payouts = payouts_function(
+            [create_payout_matrix(day)[start_position.crew]['position_change'] for day in days],
+            days[-1] == days[-1].event.last_racing_day,
+        )
+        possible_coaches.append(Coach(competition, start_position.crew, payouts))
 
     # Highest running totals first, so that a coach is only ever dominated by one before them
     possible_coaches.sort(key = lambda coach: [-total for total in accumulate(coach.results)])
