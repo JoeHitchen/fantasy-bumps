@@ -3,6 +3,8 @@ from copy import copy
 from itertools import accumulate
 from typing import TypedDict
 
+from core.tests import exists
+
 from ..constants import Genders, money, CoachingCompetitions
 from .. import models, utils
 from .game_advance import create_payout_matrix
@@ -256,7 +258,7 @@ def get_possible_coaches(
 
 
 def get_optimal_campaign(event: models.Event, gender: Genders) -> Campaign:
-    """Picks the best crew each day of an event, based on the previous days' best performance."""
+    """Picks the best crews across a whole event, including the best coaching pick."""
 
     days = list(event.days.filter(first_race_time__isnull = False, advanced = True))
     if not days:
@@ -274,14 +276,30 @@ def get_optimal_campaign(event: models.Event, gender: Genders) -> Campaign:
     # Full search for events with a coaching competition
     competition = CoachingCompetitions(event.coaching_competition)
     possible_coaches: list[Coach] = get_possible_coaches(days, gender, competition)
-    coach = max(possible_coaches, key = lambda option: option.results, default = None)
 
-    budget = money.INITIAL_BALANCE
-    campaign = Campaign(coach = coach)
-    coach_payouts = campaign.coach.results if campaign.coach else [0] * len(days)
-    for day, coach_payout in zip(days, coach_payouts):
-        campaign.crew_lists.append(get_optimal_crew(day, gender, budget))
-        budget = campaign.crew_lists[-1].closing_budget + coach_payout
+    best_campaign = None
+    best_budgets = [0] * len(days)
+    for coach in possible_coaches:
 
-    return campaign
+        budget = money.INITIAL_BALANCE
+        campaign = Campaign(coach = coach)
+        for index, day in enumerate(days):
+
+            campaign.crew_lists.append(get_optimal_crew(day, gender, budget))
+            budget = campaign.crew_lists[-1].closing_budget + coach.results[index]
+
+            if budget + sum(coach.results[index + 1:]) < best_budgets[index]:
+                break
+
+        else:  # Loop completes
+            if not best_campaign or budget > best_campaign.final_budget:
+
+                best_campaign = campaign
+                best_budgets = [
+                    crew.closing_budget + coach_payout
+                    for crew, coach_payout
+                    in zip(campaign.crew_lists, coach.results)
+                ]
+
+    return exists(best_campaign)
 

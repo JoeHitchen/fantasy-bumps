@@ -168,8 +168,9 @@ class FantasyBumpsMCP(MCPToolset):
     ) -> optimal_crews.Campaign.Json:
         """Calculates the best possible crew selections for each day of an event, using the series,
         year, and gender. Payouts are compounded across the week using the best possible result
-        from one day to feed the next day, starting from the standard starting budget. For events
-        in progress, only days which have already raced are included."""
+        from one day to feed the next day, starting from the standard starting budget. If the
+        event has a coaching competition, the best coach to pick is chosen as part of the
+        campaign. For events in progress, only days which have already raced are included."""
 
         event = models.Event.objects.get(series = series, year = year)
         return optimal_crews.get_optimal_campaign(event, gender).json()
