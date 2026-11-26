@@ -1,7 +1,11 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from copy import copy
+from itertools import accumulate
 from typing import TypedDict
 
-from ..constants import Genders, money
+from core.tests import exists
+
+from ..constants import Genders, money, CoachingCompetitions, Blades
 from .. import models, utils
 from .game_advance import create_payout_matrix
 
@@ -70,6 +74,60 @@ class FinalSelection(PartSelection):
             'cost': self.cost,
             'reward': self.reward,
             'crews': [selected_crew.json() for selected_crew in self.crews],
+        }
+
+
+@dataclass
+class Coach:
+
+    class Json(TypedDict):
+        type: str
+        crew: models.CrewJson
+        results: list[int]
+
+    competition: CoachingCompetitions
+    crew: models.Crew
+    results: list[int]
+
+    def json(self) -> Coach.Json:
+        """Returns a JSON-compatible representation of the coach and their daily results."""
+        return {
+            'type': self.competition.value,
+            'crew': self.crew.json(),
+            'results': self.results,
+        }
+
+
+@dataclass
+class Campaign:
+
+    class Json(TypedDict):
+        crew_lists: list[FinalSelection.Json]
+        coach: Coach.Json | None
+        final_budget: int
+
+    coach: Coach | None
+    crew_lists: list[FinalSelection] = field(default_factory = list)
+
+    @property
+    def final_budget(self) -> int:
+        """The budget at the end of the campaign, including the last day's coaching payout."""
+
+        if not self.crew_lists:
+            return money.INITIAL_BALANCE
+
+        final_budget = self.crew_lists[-1].closing_budget
+        if self.coach:
+            final_budget += self.coach.results[-1]
+        return final_budget
+
+
+    def json(self) -> Campaign.Json:
+        """Returns a JSON-compatible representation of an event's best selections and coach."""
+        return {
+            'crew_lists': [crew_list.json() for crew_list in self.crew_lists],
+            'coach': self.coach.json() if self.coach else None,
+            'final_budget': self.final_budget,
         }
 
 
@@ -157,14 +215,108 @@ def get_optimal_crew(day: models.Day, gender: Genders, budget: int) -> FinalSele
     return FinalSelection(best_crew, budget)
 
 
-def get_optimal_campaign(event: models.Event, gender: Genders) -> list[FinalSelection]:
-    """Picks the best crew each day of an event, based on the previous days' best performance."""
+def get_refund_payouts(position_changes: list[int], event_complete: bool) -> list[int]:
+    """The refund a coach earns each day, for the places their crew dropped."""
+    return [utils.coaching_refund_value(change) for change in position_changes]
 
-    optimal_crews = []
-    budget = money.INITIAL_BALANCE
-    for day in event.days.filter(first_race_time__isnull = False, advanced = True):
-        optimal_crews.append(get_optimal_crew(day, gender, budget))
-        budget = optimal_crews[-1].closing_budget
 
-    return optimal_crews
+def get_blades_payouts(position_changes: list[int], event_complete: bool) -> list[int]:
+    """The bonus a coach earns, on the last day, if their crew has won blades."""
+
+    won_blades = utils.blades_status_by_changes(position_changes, event_complete) == Blades.WON
+    return [0] * (len(position_changes) - 1) + [money.BLADES_BONUS if won_blades else 0]
+
+
+def get_possible_coaches(
+    days: list[models.Day],
+    gender: Genders,
+    competition: CoachingCompetitions,
+) -> list[Coach]:
+    """Generates the list of coaches worth considering for a campaign.
+
+    Excludes any coach that any one coach has matched or bettered in running payout total on every
+    day, because they can never finish with a higher budget than that coach.
+    """
+
+    def compare_all(this: list[int], prev: list[int]) -> bool:
+        return all(_this <= _prev for _this, _prev in zip(this, prev))
+
+    payouts_function = {
+        CoachingCompetitions.BLADES: get_blades_payouts,
+        CoachingCompetitions.REFUND: get_refund_payouts,
+    }[competition]
+
+    possible_coaches = []
+    for start_position in days[0].ranking.filter(crew__gender = gender).select_related('crew'):
+        payouts = payouts_function(
+            [create_payout_matrix(day)[start_position.crew]['position_change'] for day in days],
+            days[-1] == days[-1].event.last_racing_day,
+        )
+        possible_coaches.append(Coach(competition, start_position.crew, payouts))
+
+    # Highest running totals first, so that a coach is only ever dominated by one before them
+    possible_coaches.sort(key = lambda coach: [-total for total in accumulate(coach.results)])
+
+    surviving_running_totals: list[list[int]] = []
+    for possible_coach in copy(possible_coaches):
+
+        dominated = False
+        running_totals = list(accumulate(possible_coach.results))
+        for prev in surviving_running_totals:
+            dominated = compare_all(running_totals, prev)
+            if dominated:
+                possible_coaches.remove(possible_coach)
+                break
+
+        if not dominated:
+            surviving_running_totals.append(running_totals)
+
+    return possible_coaches
+
+
+def get_optimal_campaign(event: models.Event, gender: Genders) -> Campaign:
+    """Picks the best crews across a whole event, including the best coaching pick."""
+
+    days = list(event.days.filter(first_race_time__isnull = False, advanced = True))
+    if not days:
+        raise ValueError('No days of this event have results yet')
+
+    # Short circuit events without a coaching competition
+    if not event.coaching_competition:
+        budget = money.INITIAL_BALANCE
+        campaign = Campaign(coach = None)
+        for day in days:
+            campaign.crew_lists.append(get_optimal_crew(day, gender, budget))
+            budget = campaign.crew_lists[-1].closing_budget
+        return campaign
+
+    # Full search for events with a coaching competition
+    competition = CoachingCompetitions(event.coaching_competition)
+    possible_coaches: list[Coach] = get_possible_coaches(days, gender, competition)
+
+    best_campaign = None
+    best_budgets = [0] * len(days)
+    for coach in possible_coaches:
+
+        budget = money.INITIAL_BALANCE
+        campaign = Campaign(coach = coach)
+        for index, day in enumerate(days):
+
+            campaign.crew_lists.append(get_optimal_crew(day, gender, budget))
+            budget = campaign.crew_lists[-1].closing_budget + coach.results[index]
+
+            if budget + sum(coach.results[index + 1:]) < best_budgets[index]:
+                break
+
+        else:  # Loop completes
+            if not best_campaign or budget > best_campaign.final_budget:
+
+                best_campaign = campaign
+                best_budgets = [
+                    crew.closing_budget + coach_payout
+                    for crew, coach_payout
+                    in zip(campaign.crew_lists, coach.results)
+                ]
+
+    return exists(best_campaign)
 
