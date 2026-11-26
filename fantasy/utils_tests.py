@@ -4,6 +4,7 @@ from django.db import models as db
 from core.tests import exists
 
 from .constants import Series, Genders, Clubs, money, Blades
+from .management.game_advance import create_payout_matrix
 from . import models
 from . import utils
 from . import errors
@@ -439,6 +440,8 @@ class Test__Coaching_Blades_Status(TestCase):
 
     @classmethod
     def setUpTestData(cls) -> None:
+        create_payout_matrix.cache_clear()
+
         cls.day1 = models.Day.objects.get(name = 'Wednesday')
         cls.day2 = models.Day.objects.get(name = 'Thursday')  # Last racing day
 

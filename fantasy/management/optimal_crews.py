@@ -165,7 +165,7 @@ def double_selection_size(selections: list[PartSelection], budget: int) -> list[
           * Combinations that leave insufficient budget remaining to complete the crew
     """
 
-    max_crabs = budget - 2 * money.PRICE_MIN * len(selections[0].crews)
+    max_crabs = budget - money.PRICE_MIN * (9 - 2 * len(selections[0].crews))
 
     merged_selections = []
     for index, bow_selection in enumerate(selections):
