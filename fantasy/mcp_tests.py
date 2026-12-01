@@ -9,6 +9,7 @@ from core.tests import exists
 
 from .constants import Genders
 from . import models
+from .management.optimal_crews import get_optimal_crew
 
 
 class Test__MCPTools(TestCase):
@@ -375,4 +376,72 @@ class Test__MCPTools(TestCase):
                 'event_tag': self.event.tag,
                 'team_name': str(self.team_1),
             }),
+        )
+
+
+    def test__bonus_get_optimal_crew__day_number_out_of_range(self) -> None:
+        """Returns an error naming the valid range for days without results."""
+
+        self.event.days.update(advanced = True)
+
+        for day_number in [-1, 0, 3]:
+            with self.subTest(day_number = day_number):
+                result = self.tool_call('bonus_get_optimal_crew', {
+                    'series': self.event.series,
+                    'year': self.event.year,
+                    'day_number': day_number,
+                    'gender': Genders.WOMEN,
+                })
+                self.assertTrue(result['isError'])
+                self.assertIn(
+                    'The day number must be in the range 1 to 2 for this event',
+                    result['content'][0]['text'],
+                )
+
+
+    def test__bonus_get_optimal_crew__no_results(self) -> None:
+        """Returns an error when no day of the event has results."""
+
+        result = self.tool_call('bonus_get_optimal_crew', {
+            'series': self.event.series,
+            'year': self.event.year,
+            'day_number': 1,
+            'gender': Genders.WOMEN,
+        })
+        self.assertTrue(result['isError'])
+        self.assertIn('The requested day does not have results yet', result['content'][0]['text'])
+
+
+    def test__bonus_get_optimal_crew__budget_too_low(self) -> None:
+        """Returns an error when the budget cannot fill every seat."""
+
+        self.event.days.update(advanced = True)
+
+        result = self.tool_call('bonus_get_optimal_crew', {
+            'series': self.event.series,
+            'year': self.event.year,
+            'day_number': 1,
+            'gender': Genders.WOMEN,
+            'budget': 179,
+        })
+        self.assertTrue(result['isError'])
+        self.assertIn('The budget must be at least 180', result['content'][0]['text'])
+
+
+    def test__bonus_get_optimal_crew__success(self) -> None:
+        """Returns the optimal selection for the requested day, gender, and budget."""
+
+        self.event.days.update(advanced = True)
+
+        result = self.tool_call('bonus_get_optimal_crew', {
+            'series': self.event.series,
+            'year': self.event.year,
+            'day_number': 1,
+            'gender': Genders.WOMEN,
+            'budget': 500,
+        })
+        self.assertFalse(result['isError'])
+        self.assertEqual(
+            result['structuredContent'],
+            get_optimal_crew(exists(self.event.days.first()), Genders.WOMEN, 500).json(),
         )

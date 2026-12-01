@@ -145,19 +145,27 @@ class FantasyBumpsMCP(MCPToolset):
     ) -> optimal_crews.FinalSelection.Json:
         """Calculates the best possible crew picks for a day of racing, using the series, year, day
         number, and budget. Day number should be in the range 1 to 4, except for Lent
-        events when 1 to 5 is acceptable. If a budget is not provided, the default starting budget
-        is used. Either way, the value used is returned as `starting_budget`. Can only be
-        calculated after the day's results are available. Cannot be calculated for an event's
-        active day or future days."""
+        events when 1 to 5 is acceptable. The starting budget, if provided, must be at least 180,
+        and if it is not provided, the default starting budget is used. Either way, the value used
+        is returned as `starting_budget`. Can only be calculated after the day's results are
+        available and cannot be calculated for an event's active day or future days. Coaching
+        competition payouts are not included."""
 
-        day = models.Day.objects.filter(
-            event__series = series,
-            event__year = year,
-            first_race_time__isnull = False,
-            advanced = True,
-        )[day_number - 1]
+        if budget < 9 * money.PRICE_MIN:
+            raise ValueError(f'The budget must be at least {9 * money.PRICE_MIN}')
 
-        return optimal_crews.get_optimal_crew(day, gender, budget).json()
+        event = models.Event.objects.get(series = series, year = year)
+
+        all_days = event.days.filter(first_race_time__isnull = False)
+        if not 1 <= day_number <= all_days.count():
+            message = f'The day number must be in the range 1 to {all_days.count()} for this event'
+            raise ValueError(message)
+
+        days = all_days.filter(advanced = True)
+        if day_number > len(days):
+            raise ValueError('The requested day does not have results yet')
+
+        return optimal_crews.get_optimal_crew(days[day_number - 1], gender, budget).json()
 
 
     def bonus_get_optimal_campaign(
