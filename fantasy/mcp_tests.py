@@ -353,7 +353,7 @@ class Test__MCPTools(TestCase):
         self.assertTrue(result['isError'])
 
 
-    def test__matches_public_json_api(self) -> None:
+    def test__get_event_team_crews__matches_public_json_api(self) -> None:
         """Returns data matching the API's team page response."""
 
         for day in self.event.days.all():
