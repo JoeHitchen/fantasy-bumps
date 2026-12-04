@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from copy import copy
+from functools import lru_cache
 from itertools import accumulate
 from typing import TypedDict
 
@@ -177,20 +178,28 @@ def double_selection_size(selections: list[PartSelection], budget: int) -> list[
     return merged_selections
 
 
-def get_optimal_crew(day: models.Day, gender: Genders, budget: int) -> FinalSelection:
-    """Picks the best crew for the given day & gender, constrained by the budget provided."""
+@lru_cache(maxsize = 20)
+def get_best_singles(day: models.Day, gender: Genders) -> list[PartSelection]:
+    """The best picks for a single seat on the given day, for the given gender.
 
-    # Determine best picks for a single seat
-    matrix = create_payout_matrix(day)
+    These do not depend on the budget, so are cached. The list returned must not be modified.
+    """
 
+    ranks = dict(day.ranking.values_list('crew_id', 'rank'))
     possible_crews = [
-        SelectedCrew(crew, crew.value(day), payout)
-        for crew, payout in matrix.items() if crew.gender == gender
+        SelectedCrew(crew, utils.pricing_by_day_gender(ranks[crew.id], day, gender), payout)
+        for crew, payout in create_payout_matrix(day).items() if crew.gender == gender
     ]
-    best_singles = filter_optimal_selections([
+    return filter_optimal_selections([
         PartSelection(crew.price, crew.result['total_gain'], [crew])
         for crew in possible_crews
     ])
+
+
+def get_optimal_crew(day: models.Day, gender: Genders, budget: int) -> FinalSelection:
+    """Picks the best crew for the given day & gender, constrained by the budget provided."""
+
+    best_singles = get_best_singles(day, gender)
 
     # Determine the best set of eight rowers
     best_rowers = best_singles
