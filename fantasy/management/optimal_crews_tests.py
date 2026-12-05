@@ -1,3 +1,6 @@
+from functools import cache
+from typing import Callable
+
 from django.test import TestCase
 
 from core.tests import exists
@@ -5,7 +8,13 @@ from core.tests import exists
 from ..constants import Genders, CoachingCompetitions, money
 from .. import models
 from .game_advance import create_payout_matrix
-from .optimal_crews import get_best_singles, get_optimal_crew, get_optimal_campaign
+from .optimal_crews import (
+    get_best_singles,
+    get_optimal_crew,
+    get_optimal_campaign,
+    get_refund_payouts,
+    get_blades_payouts,
+)
 
 
 def best_possible_reward(day: models.Day, gender: Genders, budget: int) -> int:
@@ -37,6 +46,34 @@ def best_possible_reward(day: models.Day, gender: Genders, budget: int) -> int:
     return max(running_best_rewards.values())
 
 
+def best_possible_final_campaign_budget(
+    event: models.Event,
+    gender: Genders,
+    coaching_payout_function: Callable[..., list[int]],
+) -> int:
+    """Exhaustively finds the highest final budget by trying every crew as the coach."""
+
+    days = list(event.days.filter(first_race_time__isnull = False, advanced = True))
+
+    @cache
+    def optimal_crew_cache(day: models.Day, budget: int) -> int:
+        return get_optimal_crew(day, gender, budget).closing_budget
+
+    best_final_budget = 0
+    for coach in models.Crew.objects.filter(gender = gender):
+        coaching_payouts = coaching_payout_function(
+            [create_payout_matrix(day)[coach]['position_change'] for day in days],
+            event_complete = True,
+        )
+
+        budget = money.INITIAL_BALANCE
+        for day, coaching_payout in zip(days, coaching_payouts):
+            budget = optimal_crew_cache(day, budget) + coaching_payout
+
+        best_final_budget = max(best_final_budget, budget)
+
+    return best_final_budget
+
 
 class Test__Get_Optimal_Crew(TestCase):
     fixtures = [
@@ -66,6 +103,20 @@ class Test__Get_Optimal_Crew(TestCase):
 
         self.assertEqual(len(selection.crews), 9)
         self.assertEqual(selection.cost, 9 * money.PRICE_MIN)
+
+
+    def test__selection_totals(self) -> None:
+        """The totals and closing budget are the sums of the individual crews' prices and gains."""
+
+        selection = get_optimal_crew(self.day, Genders.WOMEN, money.INITIAL_BALANCE)
+
+        self.assertEqual(selection.starting_budget, money.INITIAL_BALANCE)
+        self.assertEqual(selection.cost, sum(crew.price for crew in selection.crews))
+        self.assertEqual(
+            selection.reward,
+            sum(crew.result['total_gain'] for crew in selection.crews),
+        )
+        self.assertEqual(selection.closing_budget, money.INITIAL_BALANCE + selection.reward)
 
 
     def test__optimal_reward(self) -> None:
@@ -100,6 +151,35 @@ class Test__Get_Optimal_Crew(TestCase):
 
 
 
+class Test__Coaching_Payouts(TestCase):
+
+    def test__refund__per_place_lost(self) -> None:
+        """Each place lost is refunded, but there is no refund for a row over or a bump."""
+
+        self.assertEqual(get_refund_payouts([-2, 0, 3], False), [40, 0, 0])
+
+
+    def test__blades__bump_every_day(self) -> None:
+        """A single bonus is paid on the last day."""
+
+        self.assertEqual(get_blades_payouts([1, 2, 1, 3], True), [0, 0, 0, 200])
+
+
+    def test__blades__event_in_progress(self) -> None:
+        """Nothing is paid until the event is complete."""
+
+        self.assertEqual(get_blades_payouts([1, 2, 1, 3], False), [0, 0, 0, 0])
+
+
+    def test__blades__missed_day(self) -> None:
+        """Nothing is paid if a day was a row over or a bump."""
+
+        for position_change in [0, -1]:
+            with self.subTest(position_change = position_change):
+                self.assertEqual(get_blades_payouts([1, position_change, 1, 3], True), [0] * 4)
+
+
+
 class Test__Get_Optimal_Campaign(TestCase):
     fixtures = [
         'demo_event',
@@ -125,6 +205,58 @@ class Test__Get_Optimal_Campaign(TestCase):
     def setUp(self) -> None:
         create_payout_matrix.cache_clear()
         get_best_singles.cache_clear()
+
+
+    def test__no_results(self) -> None:
+        """Events without any results cannot have a campaign."""
+
+        self.event.days.update(advanced = False)
+
+        with self.assertRaisesMessage(ValueError, 'No days of this event have results yet'):
+            get_optimal_campaign(self.event, Genders.WOMEN)
+
+
+    def test__coach_payouts(self) -> None:
+        """Each day's coaching payout is carried into the next day's budget or the final budget."""
+
+        campaign = get_optimal_campaign(self.event, Genders.WOMEN)
+        coaching_results = exists(campaign.coach).results
+
+        self.assertEqual(campaign.crew_lists[0].starting_budget, money.INITIAL_BALANCE)
+        for index in range(len(campaign.crew_lists) - 1):
+            self.assertEqual(
+                campaign.crew_lists[index + 1].starting_budget,
+                campaign.crew_lists[index].closing_budget + coaching_results[index],
+            )
+        self.assertEqual(
+            campaign.final_budget,
+            campaign.crew_lists[-1].closing_budget + coaching_results[-1],
+        )
+
+
+    def test__optimal_final_budget__refund(self) -> None:
+        """No coach gives a higher final budget, including where the search cuts coaches short."""
+
+        campaign = get_optimal_campaign(self.event, Genders.MEN)
+
+        self.assertEqual(
+            campaign.final_budget,
+            best_possible_final_campaign_budget(self.event, Genders.MEN, get_refund_payouts),
+        )
+
+
+    def test__optimal_final_budget__blades(self) -> None:
+        """No coach gives a higher final budget, with a single bonus paid on the last day."""
+
+        self.event.coaching_competition = CoachingCompetitions.BLADES
+        self.event.save()
+
+        campaign = get_optimal_campaign(self.event, Genders.WOMEN)
+
+        self.assertEqual(
+            campaign.final_budget,
+            best_possible_final_campaign_budget(self.event, Genders.WOMEN, get_blades_payouts),
+        )
 
 
     def test__query_count(self) -> None:

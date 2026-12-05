@@ -9,7 +9,7 @@ from core.tests import exists
 
 from .constants import Genders
 from . import models
-from .management.optimal_crews import get_optimal_crew
+from .management.optimal_crews import get_optimal_crew, get_optimal_campaign
 
 
 class Test__MCPTools(TestCase):
@@ -445,3 +445,34 @@ class Test__MCPTools(TestCase):
             result['structuredContent'],
             get_optimal_crew(exists(self.event.days.first()), Genders.WOMEN, 500).json(),
         )
+
+
+    def test__bonus_get_optimal_campaign__no_results(self) -> None:
+        """Returns an error when no day of the event has results."""
+
+        result = self.tool_call('bonus_get_optimal_campaign', {
+            'series': self.event.series,
+            'year': self.event.year,
+            'gender': Genders.WOMEN,
+        })
+        self.assertTrue(result['isError'])
+        self.assertIn('No days of this event have results yet', result['content'][0]['text'])
+
+
+    def test__bonus_get_optimal_campaign__success(self) -> None:
+        """Returns the optimal campaign for the requested event and gender."""
+
+        self.event.days.update(advanced = True)
+
+        result = self.tool_call('bonus_get_optimal_campaign', {
+            'series': self.event.series,
+            'year': self.event.year,
+            'gender': Genders.WOMEN,
+        })
+        self.assertFalse(result['isError'])
+
+        self.assertEqual(
+            result['structuredContent'],
+            get_optimal_campaign(self.event, Genders.WOMEN).json(),
+        )
+
