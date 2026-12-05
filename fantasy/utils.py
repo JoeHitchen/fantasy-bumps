@@ -15,6 +15,7 @@ class Payout(TypedDict):
     headship: bool
     value_change: int
     payout: int
+    total_gain: int
 
 
 def event_last_day(event_path: str = '') -> db.Max:
@@ -118,17 +119,31 @@ def payout_by_day_gender_positions(
     crew_value_old = pricing_by_day_gender(old_position, day, gender)
     crew_value_new = pricing_by_day_gender(new_position, day, gender)
 
-    payout = 0.
+    payout = 0
+    value_change = crew_value_new - crew_value_old
     if position_change >= 0:
         headship_bonus = 0.105 if new_position == old_position == 1 else 0
-        payout = (0.14 * position_change + 0.07 + headship_bonus) * crew_value_old
+        payout = round((0.14 * position_change + 0.07 + headship_bonus) * crew_value_old)
 
     return {
         'position_change': position_change,
         'headship': new_position == 1,
-        'value_change': crew_value_new - crew_value_old,
-        'payout': round(payout),
+        'value_change': value_change,
+        'payout': payout,
+        'total_gain': value_change + payout,
     }
+
+
+def blades_status_by_changes(position_changes: list[int], event_complete: bool) -> Blades:
+    """Determines the blades status for a crew with the given position changes on each day so far.
+
+    Blades are won by bumping on every day of racing, and headship row overs do not count.
+    """
+
+    on_track = all(change > 0 for change in position_changes)
+    if event_complete:
+        return Blades.WON if on_track else Blades.LOST
+    return Blades.ON if on_track else Blades.OFF
 
 
 def coaching_blades_status(crew: models.Crew, day: models.Day) -> Blades:
@@ -136,14 +151,11 @@ def coaching_blades_status(crew: models.Crew, day: models.Day) -> Blades:
 
     from fantasy.management.game_advance import create_payout_matrix
 
-    status = Blades.ON
-    for itr_day in day.event.days.filter(date__lte = day.date):
-        if create_payout_matrix(itr_day)[crew]['position_change'] <= 0:
-            status = Blades.OFF
-        if itr_day == day.event.last_racing_day:
-            status = Blades.WON if status == Blades.ON else Blades.LOST
-
-    return status
+    position_changes = [
+        create_payout_matrix(itr_day)[crew]['position_change']
+        for itr_day in day.event.days.filter(date__lte = day.date)
+    ]
+    return blades_status_by_changes(position_changes, day == day.event.last_racing_day)
 
 
 def coaching_refund_value(position_change: int) -> int:

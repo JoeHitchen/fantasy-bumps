@@ -4,6 +4,7 @@ from django.db import models as db
 from core.tests import exists
 
 from .constants import Series, Genders, Clubs, money, Blades
+from .management.game_advance import create_payout_matrix
 from . import models
 from . import utils
 from . import errors
@@ -314,6 +315,8 @@ class Test__Payouts(TestCase):
 
         old_price = utils.pricing_by_day_gender(old_ranking, self.day, Genders.WOMEN)
         new_price = utils.pricing_by_day_gender(new_ranking, self.day, Genders.WOMEN)
+
+        payout = round(0.07 * old_price)
         value_change = new_price - old_price
 
         delta_crabs = utils.payout_by_day_gender_positions(
@@ -327,7 +330,8 @@ class Test__Payouts(TestCase):
         self.assertEqual(delta_crabs['position_change'], 0)
         self.assertFalse(delta_crabs['headship'])
         self.assertEqual(delta_crabs['value_change'], value_change)
-        self.assertEqual(delta_crabs['payout'], round(0.07 * old_price))
+        self.assertEqual(delta_crabs['payout'], payout)
+        self.assertEqual(delta_crabs['total_gain'], value_change + payout)
 
 
     def test__individual__headship(self) -> None:
@@ -338,6 +342,8 @@ class Test__Payouts(TestCase):
 
         old_price = utils.pricing_by_day_gender(old_ranking, self.day, Genders.WOMEN)
         new_price = utils.pricing_by_day_gender(new_ranking, self.day, Genders.WOMEN)
+
+        payout = round(0.175 * old_price)
         value_change = new_price - old_price
 
         delta_crabs = utils.payout_by_day_gender_positions(
@@ -351,7 +357,8 @@ class Test__Payouts(TestCase):
         self.assertEqual(delta_crabs['position_change'], 0)
         self.assertTrue(delta_crabs['headship'])
         self.assertEqual(delta_crabs['value_change'], value_change)
-        self.assertEqual(delta_crabs['payout'], round(0.175 * old_price))
+        self.assertEqual(delta_crabs['payout'], payout)
+        self.assertEqual(delta_crabs['total_gain'], value_change + payout)
 
 
     def test__individual__bump_up(self) -> None:
@@ -362,6 +369,8 @@ class Test__Payouts(TestCase):
 
         old_price = utils.pricing_by_day_gender(old_ranking, self.day, Genders.WOMEN)
         new_price = utils.pricing_by_day_gender(new_ranking, self.day, Genders.WOMEN)
+
+        payout = round(0.21 * old_price)
         value_change = new_price - old_price
 
         delta_crabs = utils.payout_by_day_gender_positions(
@@ -375,7 +384,8 @@ class Test__Payouts(TestCase):
         self.assertEqual(delta_crabs['position_change'], 1)
         self.assertFalse(delta_crabs['headship'])
         self.assertEqual(delta_crabs['value_change'], value_change)
-        self.assertEqual(delta_crabs['payout'], round(0.21 * old_price))
+        self.assertEqual(delta_crabs['payout'], payout)
+        self.assertEqual(delta_crabs['total_gain'], value_change + payout)
 
 
     def test__individual__bump_down(self) -> None:
@@ -386,6 +396,7 @@ class Test__Payouts(TestCase):
 
         old_price = utils.pricing_by_day_gender(old_ranking, self.day, Genders.WOMEN)
         new_price = utils.pricing_by_day_gender(new_ranking, self.day, Genders.WOMEN)
+
         value_change = new_price - old_price
 
         delta_crabs = utils.payout_by_day_gender_positions(
@@ -400,6 +411,7 @@ class Test__Payouts(TestCase):
         self.assertFalse(delta_crabs['headship'])
         self.assertEqual(delta_crabs['value_change'], value_change)
         self.assertEqual(delta_crabs['payout'], 0)
+        self.assertEqual(delta_crabs['total_gain'], value_change)
 
 
     def test__individual__query_count(self) -> None:
@@ -428,6 +440,8 @@ class Test__Coaching_Blades_Status(TestCase):
 
     @classmethod
     def setUpTestData(cls) -> None:
+        create_payout_matrix.cache_clear()
+
         cls.day1 = models.Day.objects.get(name = 'Wednesday')
         cls.day2 = models.Day.objects.get(name = 'Thursday')  # Last racing day
 

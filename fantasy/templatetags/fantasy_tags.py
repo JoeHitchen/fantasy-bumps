@@ -171,10 +171,9 @@ def bump_arrow(payout: utils.Payout) -> str:
 
 @register.filter
 def format_payout(payout: utils.Payout) -> str:
-    total_change = payout['value_change'] + payout['payout']
     return mark_safe('<strong class="{}">{}</strong>'.format(
-        '' if total_change > 0 else 'text-danger',
-        currency(total_change, leading_plus = True),
+        '' if payout['total_gain'] > 0 else 'text-danger',
+        currency(payout['total_gain'], leading_plus = True),
     ))
 
 
@@ -293,13 +292,12 @@ def coaching_competition_button(event: models.Event) -> types.CoachingButton:
 def analysis_button(position: types.PositionWithPopularity) -> types.AnalysisButton:
 
     def delta_crabs_for_change(position_change: int) -> int:
-        delta_crabs = utils.payout_by_day_gender_positions(
+        return utils.payout_by_day_gender_positions(
             position.day,
             Genders(position.crew.gender),
             position.rank,
             position.rank - position_change,
-        )
-        return delta_crabs['value_change'] + delta_crabs['payout']
+        )['total_gain']
 
     bump_up = delta_crabs_for_change(+1) if not position.rank == 1 else 0
     row_over = delta_crabs_for_change(0)
