@@ -41,6 +41,8 @@ def ourcs_event_id(series: str, year: int) -> int:
             (EIGHTS, 2024): 253,
             (TORPIDS, 2025): 262,
             (EIGHTS, 2025): 264,
+            (TORPIDS, 2026): 274,
+            (EIGHTS, 2026): 277,
         }[(series, year)]
 
     except KeyError:
