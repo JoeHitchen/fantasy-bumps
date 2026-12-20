@@ -653,52 +653,74 @@ class Test__Renumbered_Crew(TestCase):
 
 class Test__Live_Bumps(TestCase):
 
+    @patch('integrations.live_bumps.write_crew_lists')
     @patch('integrations.live_bumps.create_event')
-    def test__create__default_source(self, create_mock: Mock) -> None:
-        """The start order is loaded from Anu's HTML pages by default."""
+    def test__create__default_source(self, create_mock: Mock, write_mock: Mock) -> None:
+        """The start order is loaded from Anu's HTML pages, and crew lists from OURCs."""
 
         anu_sources = [parsers.Sources.ANU_HTML, parsers.Sources.ANU_DAT]
-        sources = {source: Mock() for source in anu_sources}
+        start_orders = {source: Mock() for source in anu_sources}
+        crew_lists = Mock()
+        start_order_patch = patch.dict(parsers._start_order_source_function_map, start_orders)
+        crew_lists_patch = patch.dict(
+            parsers._crew_list_source_function_map,
+            {parsers.Sources.OURCS: crew_lists},
+        )
 
-        with patch.dict(parsers._start_order_source_function_map, sources):
-            call_command('create_live_bumps', 'eights', '2026')
+        with start_order_patch:
+            with crew_lists_patch:
+                call_command('create_live_bumps', 'eights', '2026')
 
-        sources[parsers.Sources.ANU_HTML].assert_called_once_with(Series.EIGHTS, 2026, 1)
-        sources[parsers.Sources.ANU_DAT].assert_not_called()
+        start_orders[parsers.Sources.ANU_HTML].assert_called_once_with(Series.EIGHTS, 2026, 1)
+        start_orders[parsers.Sources.ANU_DAT].assert_not_called()
         create_mock.assert_called_once_with(
             Series.EIGHTS,
             2026,
-            sources[parsers.Sources.ANU_HTML].return_value,
+            start_orders[parsers.Sources.ANU_HTML].return_value,
         )
+        crew_lists.assert_called_once_with(Series.EIGHTS, 2026)
+        write_mock.assert_called_once_with(Series.EIGHTS, 2026, crew_lists.return_value)
 
 
+    @patch('integrations.live_bumps.write_crew_lists')
     @patch('integrations.live_bumps.create_event')
-    def test__create__alternate_source(self, create_mock: Mock) -> None:
+    def test__create__alternate_source(self, create_mock: Mock, _: Mock) -> None:
         """The start order can be loaded from Anu's data files instead."""
 
         anu_sources = [parsers.Sources.ANU_HTML, parsers.Sources.ANU_DAT]
-        sources = {source: Mock() for source in anu_sources}
+        start_orders = {source: Mock() for source in anu_sources}
+        start_order_patch = patch.dict(parsers._start_order_source_function_map, start_orders)
+        crew_lists_patch = patch.dict(
+            parsers._crew_list_source_function_map,
+            {parsers.Sources.OURCS: Mock()},
+        )
 
-        with patch.dict(parsers._start_order_source_function_map, sources):
-            call_command('create_live_bumps', 'torpids', '2022', '--source', 'anu-dat')
+        with start_order_patch:
+            with crew_lists_patch:
+                call_command('create_live_bumps', 'torpids', '2022', '--source', 'anu-dat')
 
-        sources[parsers.Sources.ANU_HTML].assert_not_called()
-        sources[parsers.Sources.ANU_DAT].assert_called_once_with(Series.TORPIDS, 2022, 1)
+        start_orders[parsers.Sources.ANU_HTML].assert_not_called()
+        start_orders[parsers.Sources.ANU_DAT].assert_called_once_with(Series.TORPIDS, 2022, 1)
         create_mock.assert_called_once_with(
             Series.TORPIDS,
             2022,
-            sources[parsers.Sources.ANU_DAT].return_value,
+            start_orders[parsers.Sources.ANU_DAT].return_value,
         )
 
 
+    @patch('integrations.live_bumps.write_crew_lists')
     @patch('integrations.live_bumps.create_event')
-    def test__create__live_bumps_source(self, create_mock: Mock) -> None:
+    def test__create__live_bumps_source(self, create_mock: Mock, write_mock: Mock) -> None:
         """Live Bumps cannot be used as a source for its own events."""
 
         with self.assertRaises(CommandError):
             call_command('create_live_bumps', 'eights', '2026', '--source', 'live')
 
+        with self.assertRaises(CommandError):
+            call_command('create_live_bumps', 'eights', '2026', '--crew-lists', 'live')
+
         create_mock.assert_not_called()
+        write_mock.assert_not_called()
 
 
     @patch('fantasy.management.actions.update_live_bumps')

@@ -245,6 +245,35 @@ class Test__LiveBumps(TestCase):
                 )
 
 
+    @patch.object(requests, 'post')
+    def test__write_crew_lists(self, post_mock: Mock) -> None:
+        """Crew lists are written in a single request, keyed by club, gender and crew number."""
+
+        live_bumps.write_crew_lists(TORPIDS, 2026, {
+            ('orie', MEN, 1): {1: 'Jane Doe', 2: 'John Smith', 9: 'Alex Jones', 10: 'Sam Brown'},
+            ('orie', WOMEN, 1): {8: 'John Smith'},
+        })
+
+        post_mock.assert_called_once_with(
+            f'{live_bumps.BASE_URL}/crews',
+            headers = {'Authorization': live_bumps.AUTH_KEY, 'Content-Type': 'application/json'},
+            verify = live_bumps.VERIFY_SSL,
+            json = {
+                'name': 'torpids',
+                'year': 2026,
+                'crews': {'ORO': {
+                    'men': {'1': [
+                        {'pos': 'Bow', 'name': 'Jane Doe'},
+                        {'pos': '2', 'name': 'John Smith'},
+                        {'pos': 'Cox', 'name': 'Alex Jones'},
+                        {'pos': 'Coach', 'name': 'Sam Brown'},
+                    ]},
+                    'women': {'1': [{'pos': 'Str', 'name': 'John Smith'}]},
+                }},
+            },
+        )
+
+
 class Test__Anu__HTML(TestCase):
 
     def test__start_orders__torpids_2022(self) -> None:
