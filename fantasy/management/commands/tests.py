@@ -2,6 +2,8 @@ from unittest.mock import patch, Mock
 from datetime import date, time, datetime, timedelta
 import zoneinfo
 
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import TestCase
 from django.utils import timezone
 
@@ -650,6 +652,54 @@ class Test__Renumbered_Crew(TestCase):
 
 
 class Test__Live_Bumps(TestCase):
+
+    @patch('integrations.live_bumps.create_event')
+    def test__create__default_source(self, create_mock: Mock) -> None:
+        """The start order is loaded from Anu's HTML pages by default."""
+
+        anu_sources = [parsers.Sources.ANU_HTML, parsers.Sources.ANU_DAT]
+        sources = {source: Mock() for source in anu_sources}
+
+        with patch.dict(parsers._start_order_source_function_map, sources):
+            call_command('create_live_bumps', 'eights', '2026')
+
+        sources[parsers.Sources.ANU_HTML].assert_called_once_with(Series.EIGHTS, 2026, 1)
+        sources[parsers.Sources.ANU_DAT].assert_not_called()
+        create_mock.assert_called_once_with(
+            Series.EIGHTS,
+            2026,
+            sources[parsers.Sources.ANU_HTML].return_value,
+        )
+
+
+    @patch('integrations.live_bumps.create_event')
+    def test__create__alternate_source(self, create_mock: Mock) -> None:
+        """The start order can be loaded from Anu's data files instead."""
+
+        anu_sources = [parsers.Sources.ANU_HTML, parsers.Sources.ANU_DAT]
+        sources = {source: Mock() for source in anu_sources}
+
+        with patch.dict(parsers._start_order_source_function_map, sources):
+            call_command('create_live_bumps', 'torpids', '2022', '--source', 'anu-dat')
+
+        sources[parsers.Sources.ANU_HTML].assert_not_called()
+        sources[parsers.Sources.ANU_DAT].assert_called_once_with(Series.TORPIDS, 2022, 1)
+        create_mock.assert_called_once_with(
+            Series.TORPIDS,
+            2022,
+            sources[parsers.Sources.ANU_DAT].return_value,
+        )
+
+
+    @patch('integrations.live_bumps.create_event')
+    def test__create__live_bumps_source(self, create_mock: Mock) -> None:
+        """Live Bumps cannot be used as a source for its own events."""
+
+        with self.assertRaises(CommandError):
+            call_command('create_live_bumps', 'eights', '2026', '--source', 'live')
+
+        create_mock.assert_not_called()
+
 
     @patch('fantasy.management.actions.update_live_bumps')
     def test__update(self, update_mock: Mock) -> None:
