@@ -7,10 +7,11 @@ from django.db import transaction
 
 from core.settings import TIME_ZONE
 from integrations.types import StartOrder
-from integrations import magic, anu_dat, live_bumps
+from integrations import magic, anu_html, anu_dat, live_bumps
 
 from ..constants import Series, Genders, timings
 from .. import models
+from .commands import parsers
 from .commands.utils import create_crew_tuple_map
 
 logging.basicConfig(level = logging.INFO)
@@ -120,8 +121,12 @@ def create_gendered_crew_positions(event: models.Event, divisions: StartOrder) -
     ])
 
 
-def update_live_bumps(event: models.Event, gender: Genders) -> live_bumps.WriteOutcome:
-    """Loads crew positions from Anu's data files and pushes them to Live Bumps."""
+def update_live_bumps(
+    event: models.Event,
+    gender: Genders,
+    source: parsers.Sources = parsers.Sources.ANU_DAT,
+) -> live_bumps.WriteOutcome:
+    """Loads crew positions from the sources given and pushes them to Live Bumps."""
 
     logger = logging.getLogger('fantasy.live_pipeline')
     logger.info('Updating Live Bumps for {} ({})'.format(event, gender.label))
@@ -131,10 +136,15 @@ def update_live_bumps(event: models.Event, gender: Genders) -> live_bumps.WriteO
     if len(active_days) < 2:
         return (0, 0, 0)
 
+    source_module = {
+        parsers.Sources.ANU_HTML: anu_html,
+        parsers.Sources.ANU_DAT: anu_dat,
+    }[source]
+
     # Load positions
     positions_by_day = []
     for day_number, day in enumerate(active_days, 1):
-        positions_by_day.append(anu_dat.get_positions_by_gender(
+        positions_by_day.append(source_module.get_positions_by_gender(
             event.series,
             event.year,
             gender,
@@ -144,7 +154,7 @@ def update_live_bumps(event: models.Event, gender: Genders) -> live_bumps.WriteO
     # Prune unraced crews
     if active_days[-1].date > now.date():
 
-        start_order = anu_dat.get_start_order_by_gender(
+        start_order = source_module.get_start_order_by_gender(
             event.series,
             event.year,
             gender,

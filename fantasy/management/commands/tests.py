@@ -702,14 +702,43 @@ class Test__Live_Bumps(TestCase):
 
 
     @patch('fantasy.management.actions.update_live_bumps')
-    def test__update(self, update_mock: Mock) -> None:
+    def test__update__default_source(self, update_mock: Mock) -> None:
         """Provides an interface to the Live Bumps update command."""
 
         event = prepare_event(Series.TORPIDS, date.fromisoformat('2022-03-01'))
 
-        UpdateLiveBumps().handle(series = 'torpids', year = 2022, gender = 'women')
+        UpdateLiveBumps().handle(
+            series = 'torpids',
+            year = 2022,
+            gender = 'women',
+            source = 'anu-dat',
+        )
 
-        update_mock.assert_called_once_with(event, Genders.WOMEN)
+        update_mock.assert_called_once_with(
+            event,
+            Genders.WOMEN,
+            parsers.Sources.ANU_DAT,
+        )
+
+
+    @patch('fantasy.management.actions.update_live_bumps')
+    def test__update__alternate_source(self, update_mock: Mock) -> None:
+        """The data source can be changed."""
+
+        event = prepare_event(Series.TORPIDS, date.fromisoformat('2022-03-01'))
+
+        UpdateLiveBumps().handle(
+            series = 'torpids',
+            year = 2022,
+            gender = 'women',
+            source = 'anu-html',
+        )
+
+        update_mock.assert_called_once_with(
+            event,
+            Genders.WOMEN,
+            parsers.Sources.ANU_HTML,
+        )
 
 
     @patch('integrations.live_bumps.wipe_positions')

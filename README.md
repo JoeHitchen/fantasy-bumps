@@ -74,7 +74,8 @@ This is also primarily operated on an automatic task schedule, but three command
 
 - `create_live_bumps <series> <year> [--source <source>]` creates an Oxford event on Live Bumps, then loads its start order.
   The default source is Anu's HTML pages.
-- `update_live_bumps <series> <year> <gender>` reads the latest data for one gender from Anu's sources and pushes it to Live Bumps for display.
+- `update_live_bumps <series> <year> <gender> [--source <source>]` reads the latest data for one gender from Anu's sources and pushes it to Live Bumps for display.
+  The default source is Anu's data files.
 - `wipe_live_bumps <series> <year>` removes all results data for both sides of event from Live Bumps, but does not remove/reset the initial start order.
 
 ## Development

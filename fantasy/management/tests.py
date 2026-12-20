@@ -12,6 +12,7 @@ from integrations.types import StartOrder, Division, Crew
 from ..constants import Series, Clubs, Genders, timings
 from .. import models
 from . import actions
+from .commands.parsers import Sources
 
 
 PositionsMap = dict[models.Crew.Tuple, int]
@@ -344,4 +345,29 @@ class Test__LiveBumps(TestCase):
         expected_positions = self.dummy_positions_by_day[:3]
         expected_positions[-1].pop((Clubs.LADY, Genders.WOMEN, 1))
         write_mock.assert_called_once_with(self.event.series, self.event.year, expected_positions)
+
+
+    @patch('integrations.live_bumps.write_positions')
+    @patch('integrations.anu_html.get_start_order_by_gender')
+    @patch(
+        'integrations.anu_html.get_positions_by_gender',
+        side_effect = dummy_positions_by_gender,
+    )
+    def test__update__alternate_source(
+        self,
+        positions_mock: Mock,
+        start_order_mock: Mock,
+        write_mock: Mock,
+    ) -> None:
+        """The positions and start order can be loaded from an alternate source."""
+
+        actions.update_live_bumps(self.event, Genders.WOMEN, Sources.ANU_HTML)
+
+        self.assertEqual(positions_mock.call_count, 2)
+        start_order_mock.assert_called_once()
+        write_mock.assert_called_once_with(
+            self.event.series,
+            self.event.year,
+            self.dummy_positions_by_day[:2],
+        )
 
