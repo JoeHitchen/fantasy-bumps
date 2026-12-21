@@ -2,6 +2,8 @@ from unittest.mock import patch, Mock
 from datetime import date, time, datetime, timedelta
 import zoneinfo
 
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import TestCase
 from django.utils import timezone
 
@@ -651,15 +653,114 @@ class Test__Renumbered_Crew(TestCase):
 
 class Test__Live_Bumps(TestCase):
 
+    @patch('integrations.live_bumps.write_crew_lists')
+    @patch('integrations.live_bumps.create_event')
+    def test__create__default_source(self, create_mock: Mock, write_mock: Mock) -> None:
+        """The start order is loaded from Anu's HTML pages, and crew lists from OURCs."""
+
+        anu_sources = [parsers.Sources.ANU_HTML, parsers.Sources.ANU_DAT]
+        start_orders = {source: Mock() for source in anu_sources}
+        crew_lists = Mock()
+        start_order_patch = patch.dict(parsers._start_order_source_function_map, start_orders)
+        crew_lists_patch = patch.dict(
+            parsers._crew_list_source_function_map,
+            {parsers.Sources.OURCS: crew_lists},
+        )
+
+        with start_order_patch:
+            with crew_lists_patch:
+                call_command('create_live_bumps', 'eights', '2026')
+
+        start_orders[parsers.Sources.ANU_HTML].assert_called_once_with(Series.EIGHTS, 2026, 1)
+        start_orders[parsers.Sources.ANU_DAT].assert_not_called()
+        create_mock.assert_called_once_with(
+            Series.EIGHTS,
+            2026,
+            start_orders[parsers.Sources.ANU_HTML].return_value,
+        )
+        crew_lists.assert_called_once_with(Series.EIGHTS, 2026)
+        write_mock.assert_called_once_with(Series.EIGHTS, 2026, crew_lists.return_value)
+
+
+    @patch('integrations.live_bumps.write_crew_lists')
+    @patch('integrations.live_bumps.create_event')
+    def test__create__alternate_source(self, create_mock: Mock, _: Mock) -> None:
+        """The start order can be loaded from Anu's data files instead."""
+
+        anu_sources = [parsers.Sources.ANU_HTML, parsers.Sources.ANU_DAT]
+        start_orders = {source: Mock() for source in anu_sources}
+        start_order_patch = patch.dict(parsers._start_order_source_function_map, start_orders)
+        crew_lists_patch = patch.dict(
+            parsers._crew_list_source_function_map,
+            {parsers.Sources.OURCS: Mock()},
+        )
+
+        with start_order_patch:
+            with crew_lists_patch:
+                call_command('create_live_bumps', 'torpids', '2022', '--source', 'anu-dat')
+
+        start_orders[parsers.Sources.ANU_HTML].assert_not_called()
+        start_orders[parsers.Sources.ANU_DAT].assert_called_once_with(Series.TORPIDS, 2022, 1)
+        create_mock.assert_called_once_with(
+            Series.TORPIDS,
+            2022,
+            start_orders[parsers.Sources.ANU_DAT].return_value,
+        )
+
+
+    @patch('integrations.live_bumps.write_crew_lists')
+    @patch('integrations.live_bumps.create_event')
+    def test__create__live_bumps_source(self, create_mock: Mock, write_mock: Mock) -> None:
+        """Live Bumps cannot be used as a source for its own events."""
+
+        with self.assertRaises(CommandError):
+            call_command('create_live_bumps', 'eights', '2026', '--source', 'live')
+
+        with self.assertRaises(CommandError):
+            call_command('create_live_bumps', 'eights', '2026', '--crew-lists', 'live')
+
+        create_mock.assert_not_called()
+        write_mock.assert_not_called()
+
+
     @patch('fantasy.management.actions.update_live_bumps')
-    def test__update(self, update_mock: Mock) -> None:
+    def test__update__default_source(self, update_mock: Mock) -> None:
         """Provides an interface to the Live Bumps update command."""
 
         event = prepare_event(Series.TORPIDS, date.fromisoformat('2022-03-01'))
 
-        UpdateLiveBumps().handle(series = 'torpids', year = 2022, gender = 'women')
+        UpdateLiveBumps().handle(
+            series = 'torpids',
+            year = 2022,
+            gender = 'women',
+            source = 'anu-dat',
+        )
 
-        update_mock.assert_called_once_with(event, Genders.WOMEN)
+        update_mock.assert_called_once_with(
+            event,
+            Genders.WOMEN,
+            parsers.Sources.ANU_DAT,
+        )
+
+
+    @patch('fantasy.management.actions.update_live_bumps')
+    def test__update__alternate_source(self, update_mock: Mock) -> None:
+        """The data source can be changed."""
+
+        event = prepare_event(Series.TORPIDS, date.fromisoformat('2022-03-01'))
+
+        UpdateLiveBumps().handle(
+            series = 'torpids',
+            year = 2022,
+            gender = 'women',
+            source = 'anu-html',
+        )
+
+        update_mock.assert_called_once_with(
+            event,
+            Genders.WOMEN,
+            parsers.Sources.ANU_HTML,
+        )
 
 
     @patch('integrations.live_bumps.wipe_positions')

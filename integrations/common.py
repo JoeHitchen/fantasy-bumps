@@ -31,19 +31,22 @@ def race_time_parser(div_header: str) -> time:
     return time(hour if hour > 9 else hour + 12, mins)
 
 
+seat_name_map = {
+    1: 'Bow',
+    2: '2',
+    3: '3',
+    4: '4',
+    5: '5',
+    6: '6',
+    7: '7',
+    8: 'Str',
+    9: 'Cox',
+    10: 'Coach',
+}
+
+
 def seat_parser(seat_str: str) -> int:
-    return {
-        'Bow': 1,
-        '2': 2,
-        '3': 3,
-        '4': 4,
-        '5': 5,
-        '6': 6,
-        '7': 7,
-        'Str': 8,
-        'Cox': 9,
-        'Coach': 10,
-    }[seat_str]
+    return {name: seat_id for seat_id, name in seat_name_map.items()}[seat_str]
 
 
 def club_parser(club_str: str) -> str:

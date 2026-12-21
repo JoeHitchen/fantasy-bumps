@@ -99,8 +99,20 @@ def get_start_order(series: str, year: int, day_number: int) -> StartOrder:
     return sorted(divisions, key = lambda div: div['race_time'])
 
 
+def get_start_order_by_gender(series: str, year: int, gender: str, day_number: int) -> StartOrder:
+    """Retrieves the day's start order for one gender from Anu's records."""
+
+    return [div for div in get_start_order(series, year, day_number) if div['gender'] == gender]
+
+
 def get_positions(series: str, year: int, day_number: int) -> PositionMap:
     """Generates a crew/position map from Anu's records."""
 
     return start_order_to_positions(get_start_order(series, year, day_number))
+
+
+def get_positions_by_gender(series: str, year: int, gender: str, day_number: int) -> PositionMap:
+    """Generates a crew/position map for one gender from Anu's records."""
+
+    return start_order_to_positions(get_start_order_by_gender(series, year, gender, day_number))
 

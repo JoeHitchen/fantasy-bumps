@@ -7,7 +7,7 @@ import os
 import requests
 
 from .types import Crew, CrewListMap, Position, PositionMap, Division, StartOrder
-from .common import MEN, WOMEN, gender_map, series_text_map
+from .common import MEN, WOMEN, gender_map, series_text_map, seat_name_map
 from .common import seat_parser, boat_code_parser, boat_code_map, race_time_parser
 from .common import start_order_to_positions, add_crews_by_gender
 
@@ -35,13 +35,13 @@ class CrewPosData(TypedDict):
     moves: list[CrewMove]
 
 
-ClubPosData = dict[str, list[CrewPosData]]
-
-
 class CrewSeatData(TypedDict):
     pos: str
     name: str
 
+
+ClubPosData = dict[str, list[CrewPosData]]
+ClubSeatData = dict[str, dict[str, list[CrewSeatData]]]
 
 WriteOutcome = tuple[int, int, int]
 
@@ -330,4 +330,44 @@ def create_event(series: str, year: int, start_order: StartOrder) -> None:
         response.raise_for_status()
 
     logger.info('Created Live Bumps event for {} {}'.format(series_text_map[series], year))
+
+
+def write_crew_lists(series: str, year: int, crew_lists: CrewListMap) -> None:
+    """Creates or replaces the crew lists of an event on Live Bumps."""
+    logger.info('Writing crew lists to Live Bumps for {} {}'.format(series_text_map[series], year))
+
+    crews: dict[str, ClubSeatData] = {}
+    for crew, crew_list in crew_lists.items():
+
+        club_code = boat_code_map[crew[0]]
+        if club_code not in crews:
+            crews[club_code] = {}
+
+        gender = gender_map[crew[1]].lower()
+        if gender not in crews[club_code]:
+            crews[club_code][gender] = {}
+
+        crews[club_code][gender][str(crew[2])] = [
+            {'pos': seat_name_map[seat_id], 'name': name}
+            for seat_id, name in sorted(crew_list.items())
+        ]
+
+    response = requests.post(
+        f'{BASE_URL}/crews',
+        headers = {'Authorization': AUTH_KEY, 'Content-Type': 'application/json'},
+        verify = VERIFY_SSL,
+        json = {
+            'name': series_text_map[series].lower(),
+            'year': year,
+            'crews': crews,
+        },
+    )
+    if not response.ok:
+        response.raise_for_status()
+
+    logger.info('Wrote {} crew lists to Live Bumps for {} {}'.format(
+        len(crew_lists),
+        series_text_map[series],
+        year,
+    ))
 

@@ -4,18 +4,23 @@ from argparse import ArgumentParser
 from django.core.management.base import BaseCommand
 from typing_extensions import Unpack
 
-from ...constants import Series, Genders
+from ...constants import Locations, Series, Genders
 from ... import models
 from .. import actions
+from . import parsers
 
 series_reverser = {series.label.lower(): series for series in Series}
 gender_reverser = {gender.label.lower(): gender for gender in Genders}
+
+sources = parsers.location_event_sources_map[Locations.OXFORD].copy()
+sources.remove(parsers.Sources.LIVE)  # Live Bumps is the destination, so cannot also be a source
 
 
 class UpdateArgs(TypedDict):
     series: str
     year: int
     gender: str
+    source: str
 
 
 class Command(BaseCommand):
@@ -37,6 +42,12 @@ class Command(BaseCommand):
             choices = gender_reverser.keys(),
             help = 'The gender to update',
         )
+        parser.add_argument(
+            '--source',
+            choices = [source.value for source in sources],
+            default = parsers.Sources.ANU_DAT.value,
+            help = f'The source of position data (default: {parsers.Sources.ANU_DAT.value})',
+        )
 
 
     def handle(self, **kwargs: Unpack[UpdateArgs]) -> None:
@@ -46,5 +57,9 @@ class Command(BaseCommand):
             series = series_reverser[kwargs['series']],
             year = kwargs['year'],
         )
-        actions.update_live_bumps(event, gender_reverser[kwargs['gender']])
+        actions.update_live_bumps(
+            event,
+            gender_reverser[kwargs['gender']],
+            parsers.Sources(kwargs['source']),
+        )
 

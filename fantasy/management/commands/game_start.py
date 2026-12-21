@@ -138,6 +138,11 @@ class Command(BaseCommand):
 
         if series_location == Locations.OXFORD and live_bumps.write_enabled:
             live_bumps.create_event(event.series, event.year, start_order)
+            live_bumps.write_crew_lists(
+                event.series,
+                event.year,
+                crew_list_source['function'](event.series, event.year),
+            )
             tasks.schedule_live_bumps_updates(event)
 
         logger.info('Created a new game for {} {}, starting on {}'.format(

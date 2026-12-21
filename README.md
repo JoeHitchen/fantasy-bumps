@@ -70,9 +70,12 @@ Note that if crews have _swapped_ numbers, this command must be run twice; once 
 ### Live Bumps Updates
 
 Fantasy Bumps also acts as the data pipeline for Oxford [Live Bumps](https://bumps.live/), using data provided by Anu Dudhia.
-This is also primarily operated on an automatic task schedule, but two commands are provided for manual usage:
+This is also primarily operated on an automatic task schedule, but three commands are provided for manual usage:
 
-- `update_live_bumps <series> <year> <gender>` reads the latest data for one gender from Anu's sources and pushes it to Live Bumps for display.
+- `create_live_bumps <series> <year> [--source <source>] [--crew-lists <source>]` creates an Oxford event on Live Bumps, then loads its start order and crew lists.
+  The default sources are Anu's HTML pages and OURCs respectively.
+- `update_live_bumps <series> <year> <gender> [--source <source>]` reads the latest data for one gender from Anu's sources and pushes it to Live Bumps for display.
+  The default source is Anu's data files.
 - `wipe_live_bumps <series> <year>` removes all results data for both sides of event from Live Bumps, but does not remove/reset the initial start order.
 
 ## Development
