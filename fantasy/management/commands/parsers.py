@@ -35,6 +35,12 @@ series_location_map: dict[EventSeries, Locations] = {
     EventSeries.MAYS: Locations.CAMBRIDGE,
 }
 
+oxford_series_reverser = {
+    series.label.lower(): series
+    for series, location in series_location_map.items()
+    if location == Locations.OXFORD
+}
+
 
 location_event_sources_map: dict[Locations, list[Sources]] = {
     Locations.DEMO: [Sources.DEMO],

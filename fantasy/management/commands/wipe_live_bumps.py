@@ -6,9 +6,7 @@ from typing_extensions import Unpack
 
 from integrations import live_bumps
 
-from ...constants import Series
-
-series_reverser = {series.label.lower(): series for series in Series}
+from . import parsers
 
 
 class WipeArgs(TypedDict):
@@ -22,7 +20,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser: ArgumentParser) -> None:
         parser.add_argument(
             'series',
-            choices = [label.lower() for label in Series.labels],
+            choices = parsers.oxford_series_reverser.keys(),
             help = "The target event's series",
         )
         parser.add_argument(
@@ -33,5 +31,5 @@ class Command(BaseCommand):
 
 
     def handle(self, **kwargs: Unpack[WipeArgs]) -> None:
-        live_bumps.wipe_positions(series_reverser[kwargs['series']], kwargs['year'])
+        live_bumps.wipe_positions(parsers.oxford_series_reverser[kwargs['series']], kwargs['year'])
 

@@ -4,12 +4,11 @@ from argparse import ArgumentParser
 from django.core.management.base import BaseCommand
 from typing_extensions import Unpack
 
-from ...constants import Locations, Series, Genders
+from ...constants import Locations, Genders
 from ... import models
 from .. import actions
 from . import parsers
 
-series_reverser = {series.label.lower(): series for series in Series}
 gender_reverser = {gender.label.lower(): gender for gender in Genders}
 
 sources = parsers.location_event_sources_map[Locations.OXFORD].copy()
@@ -29,7 +28,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser: ArgumentParser) -> None:
         parser.add_argument(
             'series',
-            choices = series_reverser.keys(),
+            choices = parsers.oxford_series_reverser.keys(),
             help = "The target event's series",
         )
         parser.add_argument(
@@ -54,7 +53,7 @@ class Command(BaseCommand):
         """A wrapper to parse the inputs for the main `perform_update` routine."""
 
         event = models.Event.objects.get(
-            series = series_reverser[kwargs['series']],
+            series = parsers.oxford_series_reverser[kwargs['series']],
             year = kwargs['year'],
         )
         actions.update_live_bumps(

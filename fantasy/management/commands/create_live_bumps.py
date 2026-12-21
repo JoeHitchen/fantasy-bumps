@@ -13,12 +13,6 @@ from . import parsers
 logging.basicConfig(level = logging.INFO)
 logger = logging.getLogger('fantasy.create_live_bumps')
 
-series_reverser = {
-    series.label.lower(): series
-    for series, location in parsers.series_location_map.items()
-    if location == Locations.OXFORD
-}
-
 # Live Bumps is the destination, so cannot also be a source
 start_order_sources = parsers.location_event_sources_map[Locations.OXFORD].copy()
 start_order_sources.remove(parsers.Sources.LIVE)
@@ -40,7 +34,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser: ArgumentParser) -> None:
         parser.add_argument(
             'series',
-            choices = series_reverser.keys(),
+            choices = parsers.oxford_series_reverser.keys(),
             help = "The event's series",
         )
         parser.add_argument(
@@ -69,7 +63,7 @@ class Command(BaseCommand):
     def handle(self, **kwargs: Unpack[CreateArgs]) -> None:
 
         # Parse series data source inputs
-        series = series_reverser[kwargs['series']]
+        series = parsers.oxford_series_reverser[kwargs['series']]
         event_source = parsers.get_validated_start_order_source(Locations.OXFORD, kwargs['source'])
         crew_list_source = parsers.get_validated_crew_list_source(
             Locations.OXFORD,
